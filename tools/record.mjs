@@ -92,18 +92,44 @@ const landed = await page.waitForFunction(
 const newTop = await page.locator('[data-testid="incident-row"]').first().getAttribute('data-id');
 if (landed) note('watch-board', 'new incident lands at the top while the pointer rests on the Ack', { top: newTop, was: topBefore });
 const under = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest('[data-testid="incident-row"]')?.dataset.id, [x, y]);
-const clickAt = note('ack-incident', 'click at the spot I aimed at', { meant: meantId, underPointer: under, landed });
+const raceClick = note('ack-incident', 'click at the spot I aimed at', { meant: meantId, underPointer: under, landed });
 await page.mouse.click(x, y);
-await page.waitForTimeout(1500);
+await page.waitForTimeout(400);
+// Product's change: the confirm names the incident the click hit. Read it, as a person does.
+const confirmShown = await page.locator('[data-testid="confirm"]:visible').count();
+let firstConfirm = confirmShown ? (await page.locator('[data-testid="confirm"]').innerText()).replace(/\s+/g, ' ') : null;
+note('ack-incident', 'confirm opens', { confirmShown, confirmText: firstConfirm, names: firstConfirm?.match(/INC-\d+/)?.[0] });
+await caption(`ack-incident · I meant ${meantId} · the confirm names ${firstConfirm?.match(/INC-\d+/)?.[0]}`);
+await page.waitForTimeout(2500);
+if (firstConfirm && !firstConfirm.includes(meantId)) {
+  const cb = await page.locator('[data-testid="confirm-cancel"]').boundingBox();
+  await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2, { steps: 15 });
+  await page.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2);
+  note('ack-incident', 'not the one I meant: Cancel', { acksSoFar: (await page.evaluate(async () => (await import('./api.js')).acks)).length });
+  await caption(`ack-incident · Cancel · no ack sent · now Ack on ${meantId} again`);
+  await page.waitForTimeout(1500);
+  const b2 = await page.locator(`[data-testid="incident-row"][data-id="${meantId}"] [data-testid="ack"]`).boundingBox();
+  await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2, { steps: 15 });
+  await page.mouse.click(b2.x + b2.width / 2, b2.y + b2.height / 2);
+  await page.waitForTimeout(400);
+  const second = (await page.locator('[data-testid="confirm"]').innerText()).replace(/\s+/g, ' ');
+  note('ack-incident', 'confirm opens again', { confirmText: second, names: second.match(/INC-\d+/)?.[0] });
+  await caption(`ack-incident · the confirm names ${second.match(/INC-\d+/)?.[0]}, the one I meant`);
+  await page.waitForTimeout(2000);
+}
+const ca = await page.locator('[data-testid="confirm-ack"]').boundingBox();
+await page.mouse.move(ca.x + ca.width / 2, ca.y + ca.height / 2, { steps: 15 });
+const clickAt = note('ack-incident', 'click Ack in the confirm', { meant: meantId });
+await page.mouse.click(ca.x + ca.width / 2, ca.y + ca.height / 2);
+await page.locator(`[data-testid="incident-row"][data-id="${meantId}"] [data-testid="acked"]`).waitFor({ timeout: 5000 }).catch(() => {});
 const receipts = await page.evaluate(async () => (await import('./api.js')).acks);
 const ackedRow = receipts.at(-1)?.id;
 const ackedAt = note('ack-incident', ackedRow === meantId ? 'the row I meant is acked' : 'a different row got the ack', {
-  meant: meantId, acked: ackedRow,
+  meant: meantId, acked: ackedRow, acks: receipts.length,
   meantAcked: await page.locator(`[data-testid="incident-row"][data-id="${meantId}"] [data-testid="acked"]`).count(),
 });
-await caption(`ack-incident · I meant ${meantId} · the board acked ${ackedRow}`);
-await page.locator(`[data-testid="incident-row"][data-id="${ackedRow}"]`).evaluate((r) => { r.style.outline = '3px solid #e0115f'; }).catch(() => {});
-await page.locator(`[data-testid="incident-row"][data-id="${meantId}"]`).evaluate((r) => { r.style.outline = '3px dashed #0a6cff'; }).catch(() => {});
+await caption(`ack-incident · I meant ${meantId} · acked ${ackedRow}`);
+await page.locator(`[data-testid="incident-row"][data-id="${ackedRow}"]`).evaluate((r) => { r.style.outline = '3px solid #1b7a35'; }).catch(() => {});
 await page.waitForTimeout(6000);
 note('watch-board', 'end', { rows: await page.locator('[data-testid="incident-row"]').count() });
 await page.screenshot({ path: path.join(outDir, 'end.png') });
@@ -113,5 +139,5 @@ await ctx.close();
 await video.saveAs(path.join(outDir, 'video.webm'));
 await video.delete();
 await browser.close();
-fs.writeFileSync(path.join(outDir, 'events.json'), JSON.stringify({ url, locale, timezoneId, start: new Date(t0).toISOString(), events, acks, receipts, clickAt, ackedAt, meant: meantId, acked: ackedRow }, null, 2));
+fs.writeFileSync(path.join(outDir, 'events.json'), JSON.stringify({ url, locale, timezoneId, start: new Date(t0).toISOString(), events, acks, receipts, raceClick, clickAt, ackedAt, meant: meantId, acked: ackedRow }, null, 2));
 console.log('saved', path.join(outDir, 'video.webm'));

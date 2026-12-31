@@ -20,6 +20,15 @@
       </div>
       <p data-testid="empty" class="empty" hidden>No incidents tonight.</p>
       <ul data-testid="incident-list" class="list" hidden></ul>
+      <div data-testid="confirm" class="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+        <div class="confirm-box">
+          <p id="confirm-title" class="confirm-text"></p>
+          <div class="confirm-actions">
+            <button type="button" data-testid="confirm-cancel">Cancel</button>
+            <button type="button" data-testid="confirm-ack" class="primary">Ack</button>
+          </div>
+        </div>
+      </div>
     </main>
     <footer>sched-prod incident board · build <code data-testid="build-sha">__BUILD_SHA__</code></footer>
   </body>

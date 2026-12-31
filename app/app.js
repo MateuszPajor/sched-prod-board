@@ -33,23 +33,65 @@ function markAcked(row) {
   row.classList.add('is-acked');
 }
 
-async function onAck(event) {
-  const button = event.currentTarget;
-  const row = button.closest('[data-testid="incident-row"]');
+// Product's decision (after SCHED-4511): Ack stays on the row, but asks to confirm, and the confirm names the
+// incident id. The id is fixed at the moment of the click, so a row that slid under the pointer shows up
+// in the confirm by its own id and can be cancelled.
+const confirmBox = document.querySelector('[data-testid="confirm"]');
+const confirmText = confirmBox.querySelector('.confirm-text');
+const confirmAck = confirmBox.querySelector('[data-testid="confirm-ack"]');
+const confirmCancel = confirmBox.querySelector('[data-testid="confirm-cancel"]');
+let pending = null; // { id, row, summary }
+
+function openConfirm(row) {
   const id = row.dataset.id;
-  button.disabled = true;
-  button.textContent = 'acking…';
+  pending = { id, row };
+  const what = row.querySelector('.what').textContent;
+  const sev = row.querySelector('.sev').textContent;
+  confirmText.replaceChildren('Ack ', el('strong', { class: 'confirm-id' }, id), `? ${sev} · ${what}`);
+  confirmAck.textContent = `Ack ${id}`;
+  confirmBox.hidden = false;
+  confirmCancel.focus(); // Enter on a stray key press cancels, it does not ack
+}
+
+function closeConfirm() {
+  confirmBox.hidden = true;
+  pending = null;
+}
+
+function onAck(event) {
+  const row = event.currentTarget.closest('[data-testid="incident-row"]');
+  if (!row || acked.has(row.dataset.id)) return;
+  openConfirm(row);
+}
+
+async function doAck({ id, row }) {
+  const button = row.querySelector('[data-testid="ack"]');
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'acking…';
+  }
   try {
     await ack(id); // R2
     acked.add(id);
     markAcked(row);
   } catch (err) {
     console.error(err);
-    button.disabled = false;
-    button.textContent = 'Ack';
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Ack';
+    }
     showStatus(`Ack failed for ${id}. Try again.`);
   }
 }
+
+confirmAck.addEventListener('click', () => {
+  const p = pending;
+  closeConfirm();
+  if (p) doAck(p);
+});
+confirmCancel.addEventListener('click', closeConfirm);
+confirmBox.addEventListener('click', (e) => { if (e.target === confirmBox) closeConfirm(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !confirmBox.hidden) closeConfirm(); });
 
 function fillRow(row, i) {
   row.className = `row ${i.severity}${acked.has(i.id) ? ' is-acked' : ''}`;
@@ -75,31 +117,24 @@ function buildRow(i) {
   return row;
 }
 
-// R1: newest first; new incidents go in at the top. Existing rows are kept, not rebuilt.
+// R1: newest first; new incidents go in at the top, in the API's order. Rows already on the board are never
+// moved, rebuilt or taken off while it is open (only their fields are updated).
 function render(incidents) {
-  const sorted = [...incidents].sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt));
-  const seen = new Set();
-  let prev = null;
-  for (const i of sorted) {
-    seen.add(i.id);
-    let row = rows.get(i.id);
-    if (!row) {
-      row = buildRow(i);
-      rows.set(i.id, row);
-    }
+  const fresh = [];
+  for (const i of incidents) {
+    const row = rows.get(i.id);
+    if (row) fillRow(row, i);
+    else fresh.push(i);
+  }
+  const anchor = list.firstChild; // the newest row already on the board (null on first load)
+  for (const i of fresh) {
+    const row = buildRow(i);
     fillRow(row, i);
-    const want = prev ? prev.nextSibling : list.firstChild;
-    if (row !== want) list.insertBefore(row, want);
-    prev = row;
+    rows.set(i.id, row);
+    list.insertBefore(row, anchor);
   }
-  for (const [id, row] of rows) {
-    if (!seen.has(id)) {
-      row.remove();
-      rows.delete(id);
-    }
-  }
-  empty.hidden = sorted.length > 0;
-  list.hidden = sorted.length === 0;
+  empty.hidden = incidents.length > 0;
+  list.hidden = incidents.length === 0;
 }
 
 function showStatus(text) {
