@@ -1,0 +1,33 @@
+# Records the deployed board in use (open-board, watch-board, ack-incident) with Playwright and keeps the
+# video and the step timings as an artifact. Run: gh workflow run record.yml -f url=<board> -f name=<step>
+name: record
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: The deployed board (https)
+        required: true
+      name:
+        description: Name of this recording (step1, step2, …)
+        required: true
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install a browser
+        run: |
+          npm install --no-audit --no-fund playwright@1.64.1
+          npx playwright install --with-deps chromium
+      - name: Record
+        run: node tools/record.mjs "${{ inputs.url }}" "out/${{ inputs.name }}" de-DE Europe/Berlin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recording-${{ inputs.name }}
+          path: out/${{ inputs.name }}
